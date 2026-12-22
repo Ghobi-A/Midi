@@ -4,11 +4,12 @@
 rule-based MIDI generation with the architecture laid out for an ML
 pipeline to be added later. It is not a trained-model or applied-ML
 portfolio piece; the default generation logic is rules and music theory.
-The learned components are a deliberately small Stage 2
-n-gram melody baseline and an opt-in PyTorch causal Transformer melody baseline (see [Stage 2](#stage-2-n-gram-melody-baseline)
-below) — not a neural model. It ships trained on synthetic bootstrap data;
-training it on real music is a documented command that needs a corpus you
-supply and whose rights you have checked.
+The learned components are two deliberately small, opt-in melody baselines: an
+n-gram counting model ([Stage 2](#stage-2-n-gram-melody-baseline)) and a PyTorch
+causal Transformer ([neural baseline](#neural-melody-baseline)). The n-gram model
+fits synthetic bootstrap data by default. No Transformer weights or real-corpus
+results ship here. Training either on real music is a documented command that
+needs a corpus you supply and whose rights you have checked.
 
 **Prompt-to-MIDI Generator** — a prompt-conditioned symbolic music generator
 that creates DAW-ready MIDI arrangements instead of finished audio.
