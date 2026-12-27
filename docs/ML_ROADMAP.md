@@ -1,10 +1,12 @@
 # ML Roadmap
 
+> Background and research notes. The current plan is in [ROADMAP.md](../ROADMAP.md).
+
 Creative Audio Lab's first shipped feature — the Prompt-to-MIDI Generator —
 is deliberately **deterministic and rule-based**, and that backend remains
 the default. The first *statistical* baseline (Stage 2, a factorised note-event model
 that continues a melody) is now implemented on top of it, together with a
-rights-checked corpus pipeline and held-out evaluation; an opt-in causal Transformer melody baseline is implemented (no trained weights or real result ship), and no external data is downloaded. This document explains why starting deterministic was the right
+rights-checked corpus pipeline and held-out evaluation; an opt-in causal Transformer melody baseline is implemented (no trained weights or real result ship), and the package downloads no data. This document explains why starting deterministic was the right
 first step, and lays out the concrete progression toward a learned system,
 so the codebase is structured for that future without pretending to be
 there already.
@@ -20,7 +22,7 @@ A rule-based baseline is:
   imagined one. `evaluation.metrics` gives concrete numbers (scale
   adherence, harmonic fit, repetition, novelty) to compare against.
 - **Immediately shippable.** No training data, GPUs, or model hosting
-  required — the whole app extra is `mido` + `numpy` + `streamlit`.
+  required — the core needs only `mido`.
 
 ## Stage 1.5 — ML readiness (implemented)
 
@@ -107,7 +109,7 @@ yet; that is the next refinement, not an oversight.
   → tokenised sequences. Splitting whole compositions is what makes the
   held-out numbers meaningful; splitting token windows would leak a
   melody's own continuation into its evaluation.
-- **Training** (`models.ngram_training`, `scripts/train_ngram_melody.py`):
+- **Training** (`models.ngram_training`, `creative-audio-lab train-ngram`):
   fits either model kind on the synthetic bootstrap corpus or on a real
   corpus via `--manifest`, and writes a **training artefact** — the model
   plus corpus identity and licences, split assignment, tokenizer config,
@@ -118,11 +120,11 @@ yet; that is the next refinement, not an oversight.
   the deterministic motif's first bar seeds the model, which continues the
   line. Loads an artefact through `model_path` and exposes its metadata to
   the app.
-- **Evaluation** (`scripts/evaluate_melody_models.py`): scores artefacts on
-  the same held-out split, and refuses to report a number when an
-  artefact's training compositions appear in that split or when the corpus
-  on disk no longer matches the one the artefact records.
-- **Sample benchmark** (`scripts/compare_backends.py`): note density,
+- **Evaluation** (`creative-audio-lab evaluate`): scores artefacts on
+  the same held-out split. It exits with an error when an artefact's
+  training compositions appear in that split, and warns when the corpus on
+  disk no longer matches the one the artefact records.
+- **Sample benchmark** (`creative-audio-lab compare`): note density,
   harmonic fit, novelty, repetition, scale adherence, motif retention, note
   counts, MIDI validity. These characterise *generated samples*; they say
   nothing about generalisation, which is what the held-out benchmark is
