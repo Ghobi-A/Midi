@@ -30,3 +30,23 @@ def test_midi_bytes_keep_metadata_and_notes_aligned_with_colliding_names():
     notes, info = read_midi(data.getvalue())
     assert [track.name for track in info.tracks] == ["piano", "piano#2", "piano#3", "piano#4"]
     assert [part[0].pitch for part in notes.values()] == [61, 62, 63]
+
+
+def test_midi_is_reproducible_across_python_processes():
+    import os
+    import subprocess
+    import sys
+
+    script = """
+from creative_audio_lab.api import generate_arrangement, export_arrangement_files
+import sys
+song = generate_arrangement('dark trap in C minor', bars=4, bpm=96)
+sys.stdout.buffer.write(export_arrangement_files(song)['full_arrangement.mid'])
+"""
+    results = [
+        subprocess.check_output(
+            [sys.executable, "-c", script], env=dict(os.environ, PYTHONHASHSEED=seed)
+        )
+        for seed in ("1", "2")
+    ]
+    assert results[0] == results[1]

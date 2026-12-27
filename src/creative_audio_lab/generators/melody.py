@@ -9,6 +9,7 @@ soup".
 
 from __future__ import annotations
 
+import hashlib
 import random
 from typing import Dict, List, Tuple
 
@@ -37,7 +38,8 @@ _STEP_CHOICES = (-2, -1, -1, 0, 1, 1, 2)
 
 
 def _seed_for(controls: GenerationControls) -> int:
-    return abs(hash((controls.prompt, controls.key, controls.mode, controls.bpm, controls.style, "melody"))) % (2**32)
+    parts = (controls.prompt, controls.key, controls.mode, controls.bpm, controls.style, "melody")
+    return int.from_bytes(hashlib.sha256(repr(parts).encode("utf-8")).digest()[:4], "big")
 
 
 def lead_instrument(controls: GenerationControls) -> str:
