@@ -47,7 +47,9 @@ def melody_notes(key: str, shape_index: int, repeats: int = 4) -> List[Note]:
     start = 0.0
     for repeat in range(repeats):
         for step, degree in enumerate(shape):
-            duration = _DURATIONS[(step + repeat) % len(_DURATIONS)]
+            # Rotating by shape_index too keeps pieces that reuse a shape distinct:
+            # intake drops transposed copies of the same tune.
+            duration = _DURATIONS[(step + repeat + shape_index) % len(_DURATIONS)]
             notes.append(
                 Note(start=start, pitch=scale[degree], duration=duration, velocity=88)
             )
@@ -102,7 +104,7 @@ def _write_drums(path: Path) -> Path:
 def _write_duplicate_track_names(path: Path) -> Path:
     """One file whose two tracks share a name — the old parser lost one."""
     mid = mido.MidiFile(ticks_per_beat=480)
-    for key, shape in (("C", 0), ("G", 1)):
+    for key, shape in (("C", 13), ("G", 14)):
         track = mido.MidiTrack()
         track.append(mido.MetaMessage("track_name", name="part", time=0))
         previous_tick = 0
@@ -155,7 +157,7 @@ def build_fixture_corpus(root: Path) -> Dict[str, object]:
     _write_duplicate_track_names(clean / "other" / "two_parts.mid")
 
     for index in range(2):
-        _write_melody(flagged / f"ripped_{index}.mid", keys[index], index + 1)
+        _write_melody(flagged / f"ripped_{index}.mid", keys[index], index + 10)
 
     manifest = [
         {

@@ -23,7 +23,7 @@ _NOT_IMPLEMENTED_GUIDANCE = (
     "Text2MidiAdapter is a scaffolding placeholder — no Text2midi model is "
     "integrated or shipped yet.\n\n"
     "To integrate one later:\n"
-    "  1. Install the ML extras: pip install \"creative-audio-lab[ml]\" (torch, "
+    "  1. Install PyTorch and transformers (pip install torch "
     "transformers) and obtain the Text2midi weights per the upstream repo's license.\n"
     "  2. Encode the prompt and sample a symbolic token sequence from the model.\n"
     "  3. Decode tokens into Note events — creative_audio_lab.tokenization."

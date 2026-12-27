@@ -1,6 +1,6 @@
-from __future__ import annotations
-
 """Very lightweight multi-band compressor."""
+
+from __future__ import annotations
 
 import numpy as np
 

@@ -45,6 +45,10 @@ class DatasetEntry:
     notes:
         Free-form rights/usage caveats (deduplication needs, per-file
         license checks, ...).
+    groups_file:
+        Optional CSV inside ``local_path`` with ``path,group`` columns. Files
+        that share a group (several recordings, arrangements or movements of
+        one work) are kept on the same side of the train/val/test split.
     tags:
         Free-form labels. Tags like ``"fan-archive"`` or
         ``"unclear-rights"`` mark a dataset as private reference/evaluation
@@ -59,6 +63,7 @@ class DatasetEntry:
     attribution_required: Optional[bool] = None
     description: str = ""
     notes: str = ""
+    groups_file: Optional[str] = None
     tags: Tuple[str, ...] = ()
 
 
@@ -112,7 +117,9 @@ RECOMMENDED_DATASETS: List[DatasetEntry] = [
     DatasetEntry(
         name="GiantMIDI-Piano",
         source_url="https://github.com/bytedance/GiantMIDI-Piano",
-        license="unknown",
+        license="CC BY 4.0",
+        commercial_use_allowed=True,
+        attribution_required=True,
         description="Large-scale transcribed classical piano MIDI (~10k pieces) for symbolic modelling at scale.",
         notes="Transcriptions of largely public-domain classical works; verify each source recording's rights "
         "before use, as transcription source audio may carry its own license.",
@@ -159,7 +166,7 @@ RECOMMENDED_DATASETS: List[DatasetEntry] = [
     DatasetEntry(
         name="ComMU",
         source_url="https://github.com/POZAlabs/ComMU-code",
-        license="CC BY-NC 4.0",
+        license="CC BY-NC-SA 4.0",
         commercial_use_allowed=False,
         attribution_required=True,
         description="~11k short MIDI samples written by professional composers, each labelled with 12 metadata "
@@ -216,7 +223,7 @@ def load_manifest(path: Union[str, Path]) -> List[DatasetEntry]:
             f"No manifest found at {manifest_path}. Datasets are never auto-downloaded; "
             "see docs/DATASETS.md for how to source and register one locally."
         )
-    raw = json.loads(manifest_path.read_text())
+    raw = json.loads(manifest_path.read_text(encoding="utf-8"))
     if not isinstance(raw, list):
         raise ValueError(f"Manifest {manifest_path} must contain a JSON list of dataset entries")
     return [entry_from_dict(entry) for entry in raw]

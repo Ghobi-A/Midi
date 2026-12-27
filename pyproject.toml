@@ -1,92 +1,109 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "creative-audio-lab"
-version = "0.1.0"
-description = "A prompt-conditioned symbolic music generator that creates DAW-ready MIDI arrangements instead of finished audio."
+dynamic = ["version"]
+description = "Prompt-to-MIDI arrangements, motif tools, and reproducible symbolic melody model evaluation."
 readme = "README.md"
-license = {file = "LICENSE"}
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "Ghobikan Aravindan"}]
 requires-python = ">=3.9"
-dependencies = [
-    "mido",
-    "numpy",
+keywords = ["midi", "symbolic-music", "music-generation", "n-gram", "transformer", "mcp"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Multimedia :: Sound/Audio :: MIDI",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Typing :: Typed",
 ]
+dependencies = ["mido>=1.3"]
 
 [project.urls]
 Repository = "https://github.com/Ghobi-A/Midi"
+Documentation = "https://github.com/Ghobi-A/Midi/tree/main/docs"
+Changelog = "https://github.com/Ghobi-A/Midi/blob/main/CHANGELOG.md"
 Issues = "https://github.com/Ghobi-A/Midi/issues"
 
 [project.optional-dependencies]
-mcp = ["mcp>=1.10,<2"]
-app = [
-    "streamlit",
-]
-dev = [
-    "pytest",
-    # Pinned to a minor range: Ruff's *default* rule set grows between
-    # releases (0.16 added pyupgrade, isort and more), so an unpinned linter
-    # turns an unrelated upstream release into a red build. The rules CI
-    # enforces are declared explicitly under [tool.ruff.lint] below.
-    "ruff>=0.15,<0.17",
-]
-# Optional helper for corpora whose canonical distribution uses Google Drive.
-# MAESTRO and ComMU need only the standard library downloader.
-data = [
-    "gdown>=5.2,<6",
-]
-audio = [
-    "librosa",
-    "soundfile",
-    "pyloudnorm",
-    "demucs",
-    "spleeter",
-    "torchaudio",
-]
-ml = [
-    "torch",
-    "transformers",
-    "scikit-learn",
-    "datasets",
-]
-# Optional symbolic-tokenization stack (Stage 1.5). The internal tokenizer in
-# creative_audio_lab.tokenization needs none of these — they only power the
-# MidiTok REMI adapter for tokenizing external MIDI files.
+# Transformer melody model.
+ml = ["torch>=2.2"]
+# MidiTok REMI adapter. The built-in tokenizer needs none of this.
 symbolic = [
     "miditok>=3.0,<4",
     # MidiTok 3 imports tokenizers.trainers, removed in Tokenizers 1.0.
     "tokenizers<1",
     "symusic",
 ]
-
-[project.scripts]
-creative-audio-mcp = "creative_audio_lab.mcp_server:main"
-ai-master = "mastering.ai_master:main"
-
-# Explicit package discovery: creative_audio_lab lives under src/, while the
-# legacy audio-production utilities remain flat at the repo root. Auto-discovery
-# would otherwise error out with "multiple top-level packages discovered".
-[tool.setuptools]
-packages = [
-    "creative_audio_lab",
-    "creative_audio_lab.generators",
-    "creative_audio_lab.export",
-    "creative_audio_lab.evaluation",
-    "creative_audio_lab.data",
-    "creative_audio_lab.tokenization",
-    "creative_audio_lab.models",
-    "creative_audio_lab.preview",
-    "midi",
-    "separation",
-    "mix_prep",
-    "human_mix",
-    "mastering",
-    "upscaling",
+# The MCP SDK does not support Python 3.9.
+mcp = ["mcp>=1.10,<2; python_version >= '3.10'"]
+app = ["streamlit"]
+# Only for fetching GiantMIDI-Piano from Google Drive.
+data = ["gdown>=5.2,<6"]
+# Legacy audio utilities (creative_audio_lab.legacy). Separate extras because
+# their dependencies are large and do not support the same Python versions.
+audio = ["librosa", "numpy", "pyloudnorm", "soundfile"]
+separation = ["demucs"]
+spleeter = ["spleeter>=2.4; python_version < '3.11'"]
+upscaling = ["torchaudio"]
+dev = [
+    "build",
+    "mypy>=1.11",
+    "numpy",
+    "pytest>=8",
+    "pytest-cov",
+    # Ruff's default rules grow between releases, so an unpinned linter turns an
+    # upstream release into a red build. The enforced rules are listed below.
+    "ruff>=0.15,<0.17",
+    "twine",
 ]
 
-[tool.setuptools.package-dir]
-creative_audio_lab = "src/creative_audio_lab"
+[project.scripts]
+creative-audio-lab = "creative_audio_lab.cli:main"
+creative-audio-mcp = "creative_audio_lab.mcp_server:main"
+ai-master = "creative_audio_lab.legacy.mastering.ai_master:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "creative_audio_lab._version.__version__"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+creative_audio_lab = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["creative_audio_lab"]
+# Needs large audio models or GPU-sized downloads to run.
+omit = ["*/creative_audio_lab/legacy/*"]
+
+[tool.mypy]
+mypy_path = "src"
+packages = ["creative_audio_lab"]
+exclude = ["creative_audio_lab/legacy/"]
+python_version = "3.10"
+
+[[tool.mypy.overrides]]
+module = ["creative_audio_lab.legacy.*"]
+ignore_errors = true
+
+[[tool.mypy.overrides]]
+module = ["mido.*", "miditok.*", "symusic.*", "torch.*", "mcp.*", "pydantic.*"]
+ignore_missing_imports = true
 
 [tool.ruff.lint]
 # Ruff's historical default rule set, stated explicitly so what CI enforces

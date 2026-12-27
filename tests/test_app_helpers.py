@@ -47,7 +47,7 @@ def test_env_variable_supplies_a_default_model(helpers):
     # Operator configuration: trusted, so any path is accepted as-is.
     resolve = helpers["resolve_ngram_model_path"]
     env = {helpers["NGRAM_MODEL_ENV"]: "/models/real.json"}
-    assert str(resolve("", env)) == "/models/real.json"
+    assert resolve("", env) == Path("/models/real.json")
 
 
 def test_sidebar_input_overrides_the_environment(helpers, tmp_path):
@@ -102,7 +102,10 @@ def test_symlink_out_of_the_root_is_rejected(helpers, tmp_path):
     root.mkdir()
     secret = tmp_path / "secret.json"
     secret.write_text("{}", encoding="utf-8")
-    (root / "link.json").symlink_to(secret)
+    try:
+        (root / "link.json").symlink_to(secret)
+    except OSError:
+        pytest.skip("creating symlinks needs a privilege this Windows account lacks")
     env = {helpers["MODEL_ROOT_ENV"]: str(root)}
     with pytest.raises(helpers["ModelPathRejected"]):
         resolve("link.json", env)

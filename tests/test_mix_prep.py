@@ -1,8 +1,8 @@
 import numpy as np
 
-from mix_prep.auto_eq import auto_eq
-from mix_prep.multiband_compression import multiband_compress
-from mix_prep.stereo_imaging import stereo_widen
+from creative_audio_lab.legacy.mix_prep.auto_eq import auto_eq
+from creative_audio_lab.legacy.mix_prep.multiband_compression import multiband_compress
+from creative_audio_lab.legacy.mix_prep.stereo_imaging import stereo_widen
 
 
 def _band_energy(audio: np.ndarray, sr: int, low: float, high: float) -> float:

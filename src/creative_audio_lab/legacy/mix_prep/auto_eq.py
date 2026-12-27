@@ -1,6 +1,6 @@
-from __future__ import annotations
-
 """Simple automatic equalization utilities."""
+
+from __future__ import annotations
 
 import numpy as np
 

@@ -128,7 +128,7 @@ INSTRUMENT_KEYWORDS: Dict[str, str] = {
 TEXTURE_KEYWORDS: Dict[str, str] = {
     "ostinato": "ostinato",
     "arpeggio": "arpeggio",
-    "arps": "arpeggio",
+    "arpeggiated": "arpeggio",
     "arp": "arpeggio",
     "sliding bass": "sliding_bass",
     "sliding": "sliding_bass",
@@ -148,6 +148,13 @@ _KEY_RE = re.compile(
     re.IGNORECASE,
 )
 
+#: Accepted values for the controls that are picked from a fixed set.
+LEVELS = ("low", "medium", "high")
+
+#: MIDI stores tempo as a 24-bit microseconds-per-beat value, so anything below
+#: about 3.6 BPM cannot be written to a file.
+MIN_BPM, MAX_BPM = 4, 999
+
 _MODE_WORD_TO_MODE = {
     "major": "major",
     "minor": "natural_minor",
@@ -155,6 +162,11 @@ _MODE_WORD_TO_MODE = {
     "dorian": "dorian",
     "phrygian": "phrygian",
 }
+
+
+def _contains(phrase: str, text: str) -> bool:
+    """Whole-word match, so "harp" is not "arp"; a plural "s" is allowed."""
+    return re.search(rf"(?<![a-z0-9]){re.escape(phrase)}s?(?![a-z0-9])", text) is not None
 
 
 def _match_phrases(text: str, table: Dict[str, str]) -> List[str]:
@@ -165,7 +177,7 @@ def _match_phrases(text: str, table: Dict[str, str]) -> List[str]:
     """
     found: List[str] = []
     for phrase in sorted(table, key=len, reverse=True):
-        if phrase in text and table[phrase] not in found:
+        if table[phrase] not in found and _contains(phrase, text):
             found.append(table[phrase])
     return found
 
@@ -200,14 +212,25 @@ def parse_prompt(
 
     Any explicitly-provided keyword argument (typically coming from UI
     selectors) overrides the value inferred from the text.
+
+    Raises
+    ------
+    ValueError
+        If a control is out of range or names an unknown style, energy, or
+        density. Unknown words in the *prompt* are ignored instead.
     """
+    if style is not None and style not in STYLE_PRESETS:
+        raise ValueError(f"Unknown style {style!r}; expected one of {sorted(STYLE_PRESETS)}")
+    for label, level in (("energy", energy), ("density", density)):
+        if level is not None and level not in LEVELS:
+            raise ValueError(f"Unknown {label} {level!r}; expected one of {LEVELS}")
     text = prompt.lower()
 
     genres = _match_phrases(text, GENRE_KEYWORDS)
     resolved_style = style or (genres[0] if genres else DEFAULT_STYLE)
     preset = STYLE_PRESETS.get(resolved_style, STYLE_PRESETS[DEFAULT_STYLE])
 
-    moods = [MOOD_KEYWORDS[word] for word in MOOD_KEYWORDS if word in text]
+    moods = [MOOD_KEYWORDS[word] for word in MOOD_KEYWORDS if _contains(word, text)]
     resolved_mood = moods[0][0] if moods else "neutral"
     mood_mode = moods[0][1] if moods else None
 
@@ -222,25 +245,29 @@ def parse_prompt(
     )
 
     bpm_match = _BPM_RE.search(text)
-    resolved_bpm = bpm or (int(bpm_match.group(1)) if bpm_match else preset.bpm)
+    resolved_bpm = bpm if bpm is not None else (int(bpm_match.group(1)) if bpm_match else preset.bpm)
 
     bars_match = _BARS_RE.search(text)
-    resolved_bars = bars or (int(bars_match.group(1)) if bars_match else preset.bars)
+    resolved_bars = bars if bars is not None else (int(bars_match.group(1)) if bars_match else preset.bars)
+    if not MIN_BPM <= resolved_bpm <= MAX_BPM:
+        raise ValueError(f"bpm must be between {MIN_BPM} and {MAX_BPM}, got {resolved_bpm}")
+    if resolved_bars < 1:
+        raise ValueError(f"bars must be at least 1, got {resolved_bars}")
 
     if energy:
         resolved_energy = energy
-    elif any(word in text for word in HIGH_ENERGY_WORDS):
+    elif any(_contains(word, text) for word in HIGH_ENERGY_WORDS):
         resolved_energy = "high"
-    elif any(word in text for word in LOW_ENERGY_WORDS):
+    elif any(_contains(word, text) for word in LOW_ENERGY_WORDS):
         resolved_energy = "low"
     else:
         resolved_energy = "medium"
 
     if density:
         resolved_density = density
-    elif any(word in text for word in HIGH_DENSITY_WORDS):
+    elif any(_contains(word, text) for word in HIGH_DENSITY_WORDS):
         resolved_density = "high"
-    elif any(word in text for word in LOW_DENSITY_WORDS):
+    elif any(_contains(word, text) for word in LOW_DENSITY_WORDS):
         resolved_density = "low"
     elif resolved_energy == "high":
         resolved_density = "high"
@@ -272,6 +299,7 @@ def parse_prompt(
 
 __all__ = [
     "GenerationControls",
+    "LEVELS",
     "StylePreset",
     "STYLE_PRESETS",
     "parse_prompt",

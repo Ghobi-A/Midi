@@ -6,8 +6,6 @@ import copy
 import json
 import math
 import platform
-import random
-import subprocess
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -18,6 +16,7 @@ import torch
 from torch.nn import functional as F
 from torch.utils.data import DataLoader, Dataset
 
+from .artefact import git_commit, package_version
 from .neural_events import EOS, PAD, NeuralNoteEvent, NoteEventCodec
 from .transformer_melody import TransformerConfig, TransformerMelodyModel
 
@@ -36,11 +35,38 @@ class TrainingConfig:
     device: str = "auto"
 
 
+def _scoring_windows(sequence: List[NeuralNoteEvent], context_length: int):
+    """Half-overlapping windows that score each target once.
+
+    Disjoint windows would make the model predict the first notes of every
+    window with almost no history, which overstates its loss on long pieces.
+    Here every target after the first window sees at least half a window.
+    Targets already scored by an earlier window are replaced with PAD.
+    """
+    pad = NeuralNoteEvent(PAD, PAD, PAD)
+    step = max(context_length // 2, 1)
+    start = scored = 0
+    windows = []
+    while scored < len(sequence) - 1:
+        inputs = sequence[start:min(start + context_length, len(sequence) - 1)]
+        targets = sequence[start + 1:start + 1 + len(inputs)]
+        repeated = scored - start
+        windows.append((inputs, [pad] * repeated + targets[repeated:]))
+        scored = start + len(inputs)
+        start += step
+    return windows
+
+
 class MelodyWindowDataset(Dataset):
     """Windows made independently inside compositions (never across split/piece boundaries)."""
 
-    def __init__(self, sequences: Sequence[Sequence[NeuralNoteEvent]], context_length: int) -> None:
+    def __init__(self, sequences: Sequence[Sequence[NeuralNoteEvent]], context_length: int,
+                 *, scoring: bool = False) -> None:
         self.samples: List[Tuple[List[NeuralNoteEvent], List[NeuralNoteEvent]]] = []
+        if scoring:
+            for sequence in sequences:
+                self.samples.extend(_scoring_windows(list(sequence), context_length))
+            return
         for sequence in sequences:
             for start in range(0, max(len(sequence) - 1, 0), context_length):
                 block = list(sequence[start:start + context_length + 1])
@@ -73,9 +99,10 @@ def _device(requested: str) -> torch.device:
     return torch.device(requested)
 
 
-def _loader(sequences, context_length, batch_size, shuffle=False, seed=0):
+def _loader(sequences, context_length, batch_size, shuffle=False, seed=0, scoring=False):
     generator = torch.Generator().manual_seed(seed)
-    return DataLoader(MelodyWindowDataset(sequences, context_length), batch_size=batch_size,
+    return DataLoader(MelodyWindowDataset(sequences, context_length, scoring=scoring),
+                      batch_size=batch_size,
                       shuffle=shuffle, collate_fn=_collate, generator=generator)
 
 
@@ -89,7 +116,8 @@ def evaluate_transformer(model: TransformerMelodyModel,
     sums = {name: 0.0 for name in ("pitch", "duration", "velocity")}
     notes = 0
     with torch.no_grad():
-        for source, target in _loader(sequences, model.config.context_length, batch_size):
+        for source, target in _loader(sequences, model.config.context_length, batch_size,
+                                      scoring=True):
             source = {key: value.to(target_device) for key, value in source.items()}
             target = {key: value.to(target_device) for key, value in target.items()}
             logits = model(**source, padding_mask=source["pitch"].eq(PAD))
@@ -113,15 +141,22 @@ def evaluate_transformer(model: TransformerMelodyModel,
 def train_transformer(train_sequences: Sequence[Sequence[NeuralNoteEvent]],
                       val_sequences: Sequence[Sequence[NeuralNoteEvent]],
                       model_config: TransformerConfig, training: TrainingConfig):
-    """Fit with AdamW and validation-only early stopping; return the frozen best model."""
-    random.seed(training.seed)
-    torch.manual_seed(training.seed)
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed_all(training.seed)
-    try:
+    """Fit with AdamW and validation-only early stopping; return the frozen best model.
+
+    The caller's global PyTorch RNG and determinism setting are restored on exit.
+    """
+    was_deterministic = torch.are_deterministic_algorithms_enabled()
+    with torch.random.fork_rng():
+        torch.manual_seed(training.seed)  # seeds CUDA too
         torch.use_deterministic_algorithms(True)
-    except RuntimeError:
-        pass
+        try:
+            return _fit(train_sequences, val_sequences, model_config, training)
+        finally:
+            torch.use_deterministic_algorithms(was_deterministic)
+
+
+def _fit(train_sequences, val_sequences, model_config: TransformerConfig,
+         training: TrainingConfig):
     device = _device(training.device)
     model = TransformerMelodyModel(model_config).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=training.learning_rate,
@@ -139,8 +174,10 @@ def train_transformer(train_sequences: Sequence[Sequence[NeuralNoteEvent]],
             target = {key: value.to(device) for key, value in target.items()}
             optimizer.zero_grad(set_to_none=True)
             logits = model(**source, padding_mask=source["pitch"].eq(PAD))
-            loss = sum(F.cross_entropy(output.transpose(1, 2), target[name], ignore_index=PAD)
-                       for name, output in zip(("pitch", "duration", "velocity"), logits))
+            loss = torch.stack([
+                F.cross_entropy(output.transpose(1, 2), target[name], ignore_index=PAD)
+                for name, output in zip(("pitch", "duration", "velocity"), logits)
+            ]).sum()
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), training.gradient_clip)
             optimizer.step()
@@ -170,14 +207,6 @@ def train_transformer(train_sequences: Sequence[Sequence[NeuralNoteEvent]],
     return model, history, best_epoch
 
 
-def git_commit() -> str:
-    try:
-        return subprocess.check_output(["git", "rev-parse", "HEAD"], text=True,
-                                       stderr=subprocess.DEVNULL).strip()
-    except (OSError, subprocess.CalledProcessError):
-        return "unknown"
-
-
 def save_transformer_artefact(path: str | Path, model: TransformerMelodyModel,
                               codec: NoteEventCodec, metadata: Dict[str, Any]) -> Path:
     """Write JSON metadata plus a tensor-only state_dict (never a pickled model object)."""
@@ -186,16 +215,18 @@ def save_transformer_artefact(path: str | Path, model: TransformerMelodyModel,
     payload = {"format": ARTEFACT_FORMAT, "architecture": model.config.to_dict(),
                "note_event_codec": codec.to_dict(), "pytorch_version": torch.__version__,
                "python_version": platform.python_version(), "git_commit": git_commit(),
+               "package_version": package_version(),
                "created_at": datetime.now(timezone.utc).isoformat(), **metadata}
     (directory / "metadata.json").write_text(json.dumps(payload, indent=2, sort_keys=True,
-                                                         allow_nan=False) + "\n")
+                                                         allow_nan=False) + "\n",
+                                             encoding="utf-8")
     torch.save(model.state_dict(), directory / "weights.pt")
     return directory
 
 
 def load_transformer_artefact(path: str | Path, map_location: str = "cpu"):
     directory = Path(path)
-    metadata = json.loads((directory / "metadata.json").read_text())
+    metadata = json.loads((directory / "metadata.json").read_text(encoding="utf-8"))
     if metadata.get("format") != ARTEFACT_FORMAT:
         raise ValueError("Unsupported Transformer artefact format")
     model = TransformerMelodyModel(TransformerConfig(**metadata["architecture"]))

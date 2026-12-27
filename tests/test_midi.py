@@ -1,6 +1,6 @@
 import pytest
 
-from midi import (
+from creative_audio_lab.legacy.midi import (
     note_to_number,
     number_to_note,
     create_orchestral_midi,

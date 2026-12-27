@@ -1,5 +1,7 @@
 """Minimal MIDI utilities."""
 
+from .orchestra import create_orchestral_midi, NoteEvent
+
 # Mapping from note names to their semitone index within an octave.  Both
 # sharps and flats are supported and note names are normalized to uppercase
 # by :func:`note_to_number`.
@@ -87,9 +89,6 @@ def number_to_note(number: int, prefer_sharps: bool = True) -> str:
     octave, index = divmod(number, 12)
     names = NOTE_NAMES_SHARP if prefer_sharps else NOTE_NAMES_FLAT
     return f"{names[index]}{octave - 1}"
-
-
-from .orchestra import create_orchestral_midi, NoteEvent
 
 
 __all__ = [

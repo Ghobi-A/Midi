@@ -7,7 +7,7 @@ those facts have to travel with the file. The artefact envelope written
 here wraps any melody model with:
 
 - ``model_kind`` and orders,
-- corpus provenance: manifest path, dataset names/licences, the provenance
+- corpus provenance: manifest file name, dataset names/licences, the provenance
   report, and a content hash over every training file,
 - the composition-level split (which piece ids went to train/val/test) and
   the seed that produced it,
@@ -69,8 +69,14 @@ def package_version() -> Optional[str]:
 
 
 def git_commit(repo_root: Optional[Union[str, Path]] = None) -> Optional[str]:
-    """Best-effort ``git rev-parse HEAD``; ``None`` outside a checkout."""
+    """Best-effort ``git rev-parse HEAD`` of this library's own checkout.
+
+    Returns ``None`` for an installed copy, rather than the commit of whatever
+    unrelated repository the environment or working directory sits in.
+    """
     root = Path(repo_root) if repo_root else Path(__file__).resolve().parents[3]
+    if repo_root is None and not (root / "src" / "creative_audio_lab").is_dir():
+        return None
     try:
         result = subprocess.run(
             ["git", "-C", str(root), "rev-parse", "HEAD"],

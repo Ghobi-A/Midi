@@ -142,7 +142,7 @@ def run_experiment(manifest: str | Path, output_dir: str | Path, *,
 
     # The deterministic generator is a generation baseline only: unlike a
     # probability model it cannot honestly be assigned cross entropy.
-    generation = []
+    generation: list[dict[str, Any]] = []
     for prompt in DEFAULT_PROMPTS:
         arrangement = DeterministicBackend().generate(prompt, bars=8)
         melody = arrangement.parts["melody"]
@@ -185,7 +185,7 @@ def run_experiment(manifest: str | Path, output_dir: str | Path, *,
         "experiment_id": experiment_id,
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "git_commit": git_commit(), "python": platform.python_version(),
-        "corpus": {"identity": bundle.corpus_hash, "manifest": str(Path(manifest).resolve()),
+        "corpus": {"identity": bundle.corpus_hash, "manifest": Path(manifest).name,
                    "datasets": bundle.datasets, "stats": bundle.stats()},
         "split": {"identity": _identity(split_payload), "seed": config.split_seed,
                   "level": "composition", "compositions": split_payload},
@@ -198,7 +198,7 @@ def run_experiment(manifest: str | Path, output_dir: str | Path, *,
         "test_metrics": {selected: test_metrics},
         "generation_metrics": {"per_sample": generation, "aggregate": aggregates},
         "runtime_seconds": time.monotonic() - started,
-        "artefact_path": str((out / "selected_model.json").resolve()),
+        "artefact_path": "selected_model.json",
     }
     save_artefact(models[selected], {
         "corpus": metadata["corpus"], "split": metadata["split"],

@@ -29,8 +29,8 @@ model depends on.
 
 Run::
 
-    python scripts/train_ngram_melody.py --output model.json
-    python scripts/train_ngram_melody.py --manifest datasets.json --output real.json
+    creative-audio-lab train-ngram --output model.json
+    creative-audio-lab train-ngram --manifest datasets.json --output real.json
 """
 
 from __future__ import annotations
@@ -191,6 +191,7 @@ def format_metrics(metrics: Dict[str, float]) -> str:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
+        prog="creative-audio-lab train-ngram",
         description=(
             "Train a Stage 2 melody model and save it as a training artefact. "
             "Without --manifest the corpus is synthetic bootstrap data generated "
@@ -269,7 +270,8 @@ def corpus_config_from_args(args: argparse.Namespace):
 def _corpus_metadata(bundle, manifest_path: str) -> Dict[str, Any]:
     return {
         "source": "manifest",
-        "manifest_path": str(Path(manifest_path).resolve()),
+        # Name only: an absolute path would leak the user's directory layout.
+        "manifest_path": Path(manifest_path).name,
         "datasets": bundle.datasets,
         "intended_use": bundle.config.intended_use,
         "filters": {
@@ -305,7 +307,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "level": "composition",
             "compositions": {name: bundle.composition_ids(name) for name in SPLIT_NAMES},
         }
-        stats = bundle.stats()
+        stats: Dict[str, Any] = bundle.stats()
     else:
         train_sequences = build_bootstrap_corpus()
         corpus_meta = {
@@ -334,7 +336,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     eval_source = None
     if args.eval_manifest:
         eval_bundle = build_corpus(args.eval_manifest, corpus_config_from_args(args))
-        eval_source = str(Path(args.eval_manifest).resolve())
+        eval_source = Path(args.eval_manifest).name
         for split in ("val", "test"):
             metrics[split] = evaluate_melody_model(model, eval_bundle.sequences(split))
     elif args.manifest:
