@@ -1,11 +1,11 @@
-from __future__ import annotations
-
 """Helpers for human-guided mixing workflows.
 
 This module connects the reference mix analysis utilities with reusable
 effect-chain templates.  It intentionally implements only lightweight
 processing suitable for examples and tests.
 """
+
+from __future__ import annotations
 
 from typing import Dict, List
 

@@ -1,9 +1,14 @@
-"""Public, in-memory entry points for generation and symbolic MIDI workflows."""
+"""Public, in-memory entry points for generation and symbolic MIDI workflows.
+
+This module is the supported integration surface. Names in ``__all__`` follow
+the compatibility policy in ``docs/PYTHON_API.md``; other modules may change
+between minor versions. Importing it needs only ``mido``.
+"""
 
 from __future__ import annotations
 
 import io
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import mido
 
@@ -11,7 +16,11 @@ from .export import export_arrangement_files
 from .generators.arrangement import Arrangement
 from .midi_parser import MidiFileInfo, parse_midi, parse_midi_info
 from .models.base import GenerationBackend
+from .models.artefact import load_any_model
 from .models.deterministic_backend import DeterministicBackend
+from .models.ngram_backend import NgramMelodyBackend
+from .models.ngram_training import melody_token_stream, train_melody_model
+from .models.note_event_model import MelodyModel, evaluate_melody_model
 from .motif_detection import Motif, detect_motifs
 from .motif_variation import export_variation, transpose
 from .music_theory import Note
@@ -30,12 +39,29 @@ def generate_arrangement(
     density: Optional[str] = None,
     instruments: Optional[List[str]] = None,
 ) -> Arrangement:
-    """Generate an editable arrangement using the rule-based backend by default."""
+    """Generate an editable arrangement using the rule-based backend by default.
+
+    Raises ``ValueError`` for an out-of-range or unknown control.
+    """
     generator = DeterministicBackend() if backend is None else backend
     return generator.generate(
         prompt, key=key, mode=mode, bpm=bpm, bars=bars, style=style,
         energy=energy, density=density, instruments=instruments,
     )
+
+
+def encode_melody(notes: Sequence[Note]) -> List[str]:
+    """Encode a monophonic melody as the token sequence the melody models use.
+
+    Each note becomes a pitch, velocity and duration token. Onsets, and so
+    rests, are not part of this representation.
+    """
+    return melody_token_stream(notes)
+
+
+def load_melody_model(path: str) -> MelodyModel:
+    """Load an n-gram model written by ``creative-audio-lab train-ngram``."""
+    return load_any_model(path)[0]
 
 
 def read_midi(data: bytes) -> Tuple[Dict[str, List[Note]], MidiFileInfo]:
@@ -71,7 +97,9 @@ def arrangement_note_rows(arrangement: Arrangement) -> List[dict]:
 
 
 __all__ = [
-    "Arrangement", "GenerationBackend", "MidiFileInfo", "Motif", "Note",
-    "arrangement_note_rows", "detect_motifs", "export_arrangement_files",
-    "export_variation", "generate_arrangement", "read_midi", "transpose",
+    "Arrangement", "GenerationBackend", "MelodyModel", "MidiFileInfo", "Motif",
+    "NgramMelodyBackend", "Note", "arrangement_note_rows", "detect_motifs",
+    "encode_melody", "evaluate_melody_model", "export_arrangement_files",
+    "export_variation", "generate_arrangement", "load_melody_model", "read_midi",
+    "train_melody_model", "transpose",
 ]

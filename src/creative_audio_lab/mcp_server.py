@@ -3,8 +3,13 @@
 from base64 import b64encode
 from dataclasses import asdict
 
-from mcp.server.fastmcp import FastMCP
-from pydantic import BaseModel, Field
+try:
+    from mcp.server.fastmcp import FastMCP
+    from pydantic import BaseModel, Field
+except ImportError as error:
+    raise ImportError(
+        "The MCP server needs Python 3.10+ and an extra: pip install 'creative-audio-lab[mcp]'"
+    ) from error
 
 from .api import Note, detect_motifs, export_arrangement_files, export_variation
 from .api import generate_arrangement, transpose

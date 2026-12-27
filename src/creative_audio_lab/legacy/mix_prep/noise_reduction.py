@@ -1,6 +1,6 @@
-from __future__ import annotations
-
 """Basic spectral noise reduction."""
+
+from __future__ import annotations
 
 import numpy as np
 

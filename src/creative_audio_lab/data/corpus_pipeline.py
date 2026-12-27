@@ -17,16 +17,22 @@ the training code. Given a dataset manifest (see
    melody has fragments in both train and test;
 6. tokenises each split with the internal REMI-style tokenizer.
 
+Leakage controls: byte-identical files and files with the same melody in
+another key, tempo or dynamics are kept once; files that share a ``group`` in
+the dataset's ``groups_file`` never straddle a split. Different arrangements of
+one work are *not* detected automatically, so list them in ``groups_file``.
+
 Every rejected piece is recorded with a reason, so a corpus report says
 what was thrown away and why instead of silently shrinking.
 """
 
 from __future__ import annotations
 
+import csv
 import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple, Union
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from ..midi_parser import (
     MidiFileInfo,
@@ -110,6 +116,16 @@ class TokenisedPiece:
     time_signature: str
     tokens: Tuple[str, ...]
     reference_only: bool = False
+    group: Optional[str] = None
+
+    @property
+    def melody_fingerprint(self) -> str:
+        """Hash of the pitch steps and durations: same tune, any key or dynamics."""
+        pitches = [int(token.rpartition("_")[2]) for token in self.tokens[0::3]]
+        durations = [token.rpartition("_")[2] for token in self.tokens[2::3]]
+        steps = [str(pitch - pitches[0]) for pitch in pitches]
+        text = ",".join(steps) + "|" + ",".join(durations)
+        return hashlib.sha256(text.encode("ascii")).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -221,16 +237,23 @@ def split_compositions(
     composition_ids: Sequence[str],
     fractions: Tuple[float, float, float] = (0.8, 0.1, 0.1),
     seed: int = 0,
+    groups: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, List[str]]:
     """Assign whole compositions to train/val/test, deterministically.
 
     Ordering is by ``sha256(seed:id)``, so the split depends only on the
     seed and the ids — not on filesystem order — and the same corpus always
     produces the same split. No composition appears in two splits.
+
+    ``groups`` maps ids to a shared work; every id in a group lands in the same
+    split, and ``fractions`` then count groups rather than files.
     """
+    members: Dict[str, List[str]] = {}
+    for cid in sorted(composition_ids):
+        members.setdefault((groups or {}).get(cid, cid), []).append(cid)
     ordered = sorted(
-        composition_ids,
-        key=lambda cid: hashlib.sha256(f"{seed}:{cid}".encode("utf-8")).hexdigest(),
+        members,
+        key=lambda unit: hashlib.sha256(f"{seed}:{unit}".encode("utf-8")).hexdigest(),
     )
     total = len(ordered)
     train_end = int(round(total * fractions[0]))
@@ -240,11 +263,25 @@ def split_compositions(
     if total >= 3:
         train_end = min(max(train_end, 1), total - 2)
         val_end = min(max(val_end, train_end + 1), total - 1)
-    return {
+    slices = {
         "train": ordered[:train_end],
         "val": ordered[train_end:val_end],
         "test": ordered[val_end:],
     }
+    return {name: [cid for unit in units for cid in members[unit]]
+            for name, units in slices.items()}
+
+
+def load_groups(entry: DatasetEntry) -> Dict[str, str]:
+    """Read ``entry.groups_file`` into ``{composition_id: group}`` (empty when unset)."""
+    if not entry.groups_file:
+        return {}
+    path = Path(entry.local_path or ".") / entry.groups_file
+    with path.open(newline="", encoding="utf-8") as handle:
+        reader = csv.DictReader(handle)
+        if not {"path", "group"} <= set(reader.fieldnames or ()):
+            raise ValueError(f"{path} needs 'path' and 'group' columns")
+        return {f"{entry.name}/{row['path']}": f"{entry.name}#{row['group']}" for row in reader}
 
 
 # ---------------------------------------------------------------------------
@@ -292,6 +329,7 @@ def build_corpus(
 
     pieces: Dict[str, TokenisedPiece] = {}
     seen_content: Dict[str, str] = {}
+    seen_melody: Dict[str, str] = {}
     rejections: List[Tuple[str, str]] = []
     datasets: List[Dict[str, object]] = []
 
@@ -313,8 +351,12 @@ def build_corpus(
             if piece.sha256 in seen_content:
                 rejected.append((piece.composition_id,
                                   f"duplicate_content: identical to {seen_content[piece.sha256]}"))
+            elif piece.melody_fingerprint in seen_melody:
+                rejected.append((piece.composition_id, "duplicate_melody: same notes as "
+                                 f"{seen_melody[piece.melody_fingerprint]}"))
             else:
                 seen_content[piece.sha256] = piece.composition_id
+                seen_melody[piece.melody_fingerprint] = piece.composition_id
                 unique.append(piece)
         accepted = unique
         pieces.update({piece.composition_id: piece for piece in accepted})
@@ -326,7 +368,7 @@ def build_corpus(
                 "license": entry.license,
                 "commercial_use_allowed": entry.commercial_use_allowed,
                 "attribution_required": entry.attribution_required,
-                "local_path": entry.local_path,
+                "local_path": Path(entry.local_path).name,
                 "reference_only": reference_only,
                 "reference_only_reason": refusal,
                 "accepted_pieces": len(accepted),
@@ -344,8 +386,15 @@ def build_corpus(
     # Reference-only material is evaluation material: it may never train.
     trainable = sorted(cid for cid, piece in pieces.items() if not piece.reference_only)
     held_only = sorted(cid for cid, piece in pieces.items() if piece.reference_only)
-    assignment = split_compositions(trainable, config.fractions, config.split_seed)
-    assignment["test"] = assignment["test"] + held_only
+    groups = {cid: piece.group for cid, piece in pieces.items() if piece.group}
+    assignment = split_compositions(trainable, config.fractions, config.split_seed, groups)
+    seen_groups = {groups[cid] for name in ("train", "val") for cid in assignment[name]
+                   if cid in groups}
+    for cid in held_only:
+        if groups.get(cid) in seen_groups:
+            rejections.append((cid, "related_work: its group is already in train or val"))
+        else:
+            assignment["test"].append(cid)
 
     splits = {
         name: [pieces[cid] for cid in assignment[name]] for name in SPLIT_NAMES
@@ -367,7 +416,8 @@ def _ingest_entry(
     from ..tokenization import SymbolicTokenizer
 
     tokenizer = SymbolicTokenizer(config.tokenizer)
-    root = Path(entry.local_path)
+    root = Path(entry.local_path or ".")
+    groups = load_groups(entry)
     accepted: List[TokenisedPiece] = []
     rejected: List[Tuple[str, str]] = []
 
@@ -415,6 +465,7 @@ def _ingest_entry(
                 time_signature=signature,
                 tokens=tuple(tokens),
                 reference_only=reference_only,
+                group=groups.get(piece_id),
             )
         )
     return accepted, rejected
@@ -426,6 +477,7 @@ __all__ = [
     "CorpusBundle",
     "TokenisedPiece",
     "build_corpus",
+    "load_groups",
     "normalise_melody",
     "select_melody_track",
     "split_compositions",

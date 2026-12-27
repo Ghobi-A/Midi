@@ -1,0 +1,2 @@
+# LF everywhere, so files and built packages are the same on every system.
+* text=auto eol=lf

@@ -1,6 +1,6 @@
-from __future__ import annotations
-
 """Entry point wrapper around :func:`ai_master.master_track`."""
+
+from __future__ import annotations
 
 import argparse
 

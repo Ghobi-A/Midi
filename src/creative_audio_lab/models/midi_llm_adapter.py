@@ -22,7 +22,7 @@ _NOT_IMPLEMENTED_GUIDANCE = (
     "MidiLlmAdapter is a scaffolding placeholder — no MIDI-capable LLM is "
     "integrated or shipped yet.\n\n"
     "To integrate one later:\n"
-    "  1. Install the ML extras: pip install \"creative-audio-lab[ml]\" (torch, "
+    "  1. Install the extra: pip install \"creative-audio-lab[ml]\" (plus "
     "transformers) and pick a MIDI-token LLM (e.g. a model with a vocabulary "
     "expanded for symbolic music tokens).\n"
     "  2. Map the prompt (and any GenerationControls overrides) into the model's "

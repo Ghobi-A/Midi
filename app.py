@@ -163,7 +163,7 @@ with st.sidebar:
             st.caption(f"Default from `{NGRAM_MODEL_ENV}`: `{configured_model}`")
         model_input = st.text_input(
             "Trained melody model (JSON path)",
-            help=f"A training artefact from scripts/train_ngram_melody.py, "
+            help=f"A training artefact from `creative-audio-lab train-ngram`, "
             f"relative to {model_root()}. Leave empty to use "
             f"{'the environment default' if configured_model else 'the synthetic bootstrap model'}.",
         )

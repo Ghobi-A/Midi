@@ -7,11 +7,13 @@ generators (see :mod:`creative_audio_lab.generators`). MIDI Motif Lab
 motif analysis and variation on top of any generated or imported melody.
 """
 
+from ._version import __version__
 from .generators.arrangement import Arrangement, build_arrangement
 from .music_theory import Note
 from .prompt_parser import GenerationControls, parse_prompt
 
 __all__ = [
+    "__version__",
     "Arrangement",
     "build_arrangement",
     "Note",

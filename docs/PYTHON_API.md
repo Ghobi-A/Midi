@@ -1,8 +1,8 @@
-# Python API and MIDI workflow
+# Python API
 
-Install the review wheel locally with `python -m pip install path/to/creative_audio_lab-0.1.0-py3-none-any.whl`. For a source checkout, use `python -m pip install .`.
+`creative_audio_lab.api` is the supported interface. Importing it needs only `mido`.
 
-The supported integration entry point is `creative_audio_lab.api`. It works without the Streamlit app, audio models, or a neural checkpoint. Pass an existing generation backend to `generate_arrangement` to use a trained model.
+## Generate and export
 
 ```python
 from creative_audio_lab.api import (
@@ -10,33 +10,100 @@ from creative_audio_lab.api import (
 )
 
 arrangement = generate_arrangement("dark trap in C minor", bpm=96, bars=4)
-assets = export_arrangement_files(arrangement)
-tracks, metadata = read_midi(assets["full_arrangement.mid"])
-rows = arrangement_note_rows(arrangement)
+files = export_arrangement_files(arrangement)       # {"melody.mid": b"...", ...}
+tracks, info = read_midi(files["full_arrangement.mid"])
+rows = arrangement_note_rows(arrangement)           # one dict per note
+assert set(tracks) == {"chords", "melody", "bass", "drums"}
 ```
 
-The version 1 note table uses the fields `part`, `channel`, `program`, `start_beats`, `duration_beats`, `pitch`, and `velocity`. Beats are quarter-note units. MIDI channel and program numbers are zero-based. Percussion uses channel 9 and a null program. Use the arrangement's BPM for converting these generated beats to seconds. Imported MIDI may have variable tempo. Read the original MIDI with a tempo-aware reader such as pretty_midi for exact time conversion.
+`generate_arrangement` also takes `key`, `mode`, `style`, `energy`, `density` and
+`instruments`. A value outside the allowed range raises `ValueError`.
 
-`read_midi` accepts standard PPQ MIDI bytes and yields tracks and descriptive metadata with matching track names. It does not provide a lossless editor for MIDI controllers, tempo maps, program changes, or channel identity within a mixed track. Keep the original MIDI when those details matter. `detect_motifs`, `transpose`, and `export_variation` support note-level phrase edits. `export_variation` creates a fresh single-part MIDI file.
+Each row has `part`, `channel`, `program`, `start_beats`, `duration_beats`, `pitch` and
+`velocity`. Beats are quarter notes. Channels and programs count from zero, and drums use
+channel 9 with no program.
 
-Run `python examples/export_workflow.py review-output` for a four-bar demonstration. Import `full_arrangement.mid` into a MIDI-capable DAW as a multitrack file, or load the four named stems at bar 1 and set the session to 96 BPM. Assign pitched instruments and a drum kit in the DAW. Use `notes.csv` in a notebook and `phrase_octave_up.mid` as an example edited phrase. The exported assets are symbolic MIDI.
+`read_midi` returns notes and a description of the file. It does not keep controllers,
+tempo changes or program changes, so it is not a lossless editor.
 
-## Contributing and release review
+## Find and vary phrases
 
-Start with `python -m pip install -e '.[dev]'` and run `ruff check src app.py tests scripts examples/export_workflow.py` and `pytest -q`. For a symbolic interoperability change, install `.[dev,symbolic]` and run `tests/test_miditok_adapter.py` as well. Include a small original fixture or reproduction steps with behavior changes. Record the origin and license of any proposed test corpus. Use the local workflow example to review intended MIDI behavior before building release artifacts.
+```python
+from creative_audio_lab.api import detect_motifs, export_variation, generate_arrangement, transpose
 
-Build from a reviewed source tree with `python -m build`, check both artifacts with `twine check dist/*`, and install the wheel in a clean virtual environment before running the example from outside the source tree. Coordinate versioning, package ownership, and approval before publishing.
+melody = generate_arrangement("nostalgic town theme", bars=8).parts["melody"]
+motifs = detect_motifs(melody)
+octave_up = export_variation(transpose(melody[:8], 12), bpm=100)
+assert octave_up.startswith(b"MThd")
+```
 
-## Local MCP client integration
+## Train, score and generate
 
-Install with Python 3.10 or newer using `python -m pip install '.[mcp]'`.
-Configure a stdio client to launch the installed `creative-audio-mcp` executable.
-Run `python examples/check_mcp.py` for a round trip using the official Python SDK.
+```python
+from creative_audio_lab.api import (
+    NgramMelodyBackend, encode_melody, evaluate_melody_model, generate_arrangement,
+    train_melody_model,
+)
 
-Call `generate` with a prompt, 1–8 bars and 30–300 BPM. Decode the
-`midi_base64` field as a Standard MIDI File. Pass its melody `events` to
-`analyze` for pitch range and motif count, or to `edit` with a signed
-`semitones` offset and the original BPM for a new single-part MIDI file.
-Events use start and duration in quarter-note beats, integer MIDI pitch
-and velocity. Analysis and editing accept 1–256 notes per call. The tools
-accept in-memory values and expose no filesystem or network operations.
+def melody(prompt):
+    return encode_melody(generate_arrangement(prompt, key="C").parts["melody"])
+
+model = train_melody_model([melody("calm piano"), melody("dark strings")], order=2)
+scores = evaluate_melody_model(model, [melody("bright flute")])
+assert scores["notes"] > 0 and scores["bits_per_note"] > 0
+
+backend = NgramMelodyBackend(model=model, sampling_seed=7)
+arrangement = generate_arrangement("hopeful piano", backend=backend)
+```
+
+Your melodies can be any list of `Note` objects. `load_melody_model(path)` reads a model
+saved by `creative-audio-lab train-ngram`. For corpora on disk, use the
+[training commands](TRAINING.md): they also check rights and duplicates and split the data.
+
+The Transformer is imported separately, because it needs PyTorch:
+
+```text
+from creative_audio_lab.models.transformer_backend import TransformerMelodyBackend
+backend = TransformerMelodyBackend("neural/model", sampling_seed=7)
+```
+
+Two complete scripts are in [`examples/`](../examples): `library_usage.py` and
+`export_workflow.py`, which writes MIDI files, a CSV of notes and an edited phrase.
+
+## Compatibility
+
+The project uses [semantic versioning](https://semver.org). Before 1.0:
+
+- Names in `creative_audio_lab.api.__all__` and the documented commands and options stay
+  compatible within a minor version (0.1.x).
+- A minor version (0.2.0) may change them. The [changelog](../CHANGELOG.md) says how to
+  update.
+- Saved n-gram and Transformer models from an older minor version either load or fail with
+  a clear message.
+- Everything else, including `creative_audio_lab.legacy` and other modules, can change at
+  any time.
+
+Exact notes for a prompt may change between minor versions, because improving the rules
+changes the output. Export the MIDI you want to keep.
+
+The package includes type information.
+
+## MCP server
+
+The server lets an MCP client generate and edit short MIDI phrases. It needs Python 3.10
+or newer:
+
+```text
+pip install ".[mcp]"
+```
+
+Configure your client to start `creative-audio-mcp` over stdio. It has three tools:
+
+| Tool | Input | Output |
+| --- | --- | --- |
+| `generate` | A prompt, 1 to 8 bars, 30 to 300 BPM | MIDI as base64, and the melody's notes |
+| `analyze` | 1 to 256 notes | Pitch range and motif count |
+| `edit` | 1 to 256 notes, and a number of semitones | MIDI as base64 |
+
+The tools do not read or write files or use the network. From a clone,
+`python examples/check_mcp.py` tests a full round trip.

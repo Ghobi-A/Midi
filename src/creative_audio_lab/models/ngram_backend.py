@@ -15,7 +15,7 @@ corpus (melodies the deterministic backend itself generates — see
 runnable without downloads, but its "learning" is bounded by that corpus.
 Pass ``model`` or ``model_path`` to use a model trained on your own licensed
 token sequences instead (``model_path`` accepts the training artefact
-written by ``scripts/train_ngram_melody.py`` or a bare model JSON). This is
+written by ``creative-audio-lab train-ngram`` or a bare model JSON). This is
 not a neural text-to-MIDI model and does not claim to be.
 
 The default model kind is the factorised

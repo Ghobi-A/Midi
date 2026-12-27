@@ -49,19 +49,13 @@ def master_track(
         Desired loudness level in LUFS. Defaults to -14, a common streaming target.
     """
     data, rate = sf.read(str(input_path))
-    multi_channel = data.ndim > 1
-    if multi_channel and pyln is not None:
-        # pyloudnorm expects channels first
-        audio = data.T
-    else:
-        audio = data
-    loudness = _integrated_loudness(audio, rate)
+    # soundfile and pyloudnorm both use (samples, channels).
+    loudness = _integrated_loudness(data, rate)
+    if not np.isfinite(loudness):
+        raise ValueError("Cannot normalise silent audio: its loudness is undefined.")
     gain_db = target_lufs - loudness
     gain = 10 ** (gain_db / 20)
-    normalized = audio * gain
-    limited = np.clip(normalized, -1.0, 1.0)
-    if multi_channel and pyln is not None:
-        limited = limited.T
+    limited = np.clip(data * gain, -1.0, 1.0)
     sf.write(str(output_path), limited, rate)
 
 

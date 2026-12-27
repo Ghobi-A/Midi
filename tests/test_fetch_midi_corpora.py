@@ -67,3 +67,29 @@ def test_write_manifest_round_trips_json(tmp_path: Path) -> None:
     fetch._write_manifest(path, entries)
 
     assert json.loads(path.read_text()) == entries
+
+
+def test_maestro_performances_of_one_work_share_a_group(tmp_path: Path) -> None:
+    from creative_audio_lab.data.corpus_pipeline import load_groups
+    from creative_audio_lab.data.dataset_manifest import DatasetEntry
+
+    root = tmp_path / "maestro-v3.0.0"
+    root.mkdir()
+    (root / "maestro-v3.0.0.csv").write_text(
+        "canonical_composer,canonical_title,split,year,midi_filename,audio_filename,duration\n"
+        'Composer A,"Sonata, Op. 1",train,2004,2004/one.midi,x.wav,1\n'
+        'Composer A,"Sonata,  op. 1",test,2006,2006/two.midi,x.wav,1\n'
+        "Composer B,Sonata,train,2006,2006/three.midi,x.wav,1\n",
+        encoding="utf-8",
+    )
+    name = fetch._write_maestro_groups(tmp_path)
+    groups = load_groups(DatasetEntry(name="maestro", source_url="", license="",
+                                      local_path=str(tmp_path), groups_file=name))
+    one, two, three = (groups[f"maestro/maestro-v3.0.0/{path}"]
+                       for path in ("2004/one.midi", "2006/two.midi", "2006/three.midi"))
+    assert one == two != three
+
+
+def test_maestro_without_metadata_is_not_grouped(tmp_path: Path, capsys) -> None:
+    assert fetch._write_maestro_groups(tmp_path) is None
+    assert "will not be grouped" in capsys.readouterr().out

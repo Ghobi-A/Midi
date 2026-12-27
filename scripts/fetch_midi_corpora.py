@@ -17,6 +17,7 @@ Examples
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
 import shutil
@@ -59,6 +60,7 @@ def _manifest_entry(
     description: str,
     notes: str,
     tags: Iterable[str],
+    groups_file: Optional[str] = None,
 ) -> Dict[str, object]:
     return {
         "name": name,
@@ -70,6 +72,7 @@ def _manifest_entry(
         "description": description,
         "notes": notes,
         "tags": list(tags),
+        "groups_file": groups_file,
     }
 
 
@@ -130,7 +133,10 @@ def _extract_tar(archive: Path, target: Path) -> None:
             _safe_member_path(target, member.name)
             if member.issym() or member.islnk():
                 raise ValueError(f"Refusing archive link member: {member.name}")
-        tf.extractall(target, members=members)
+        if hasattr(tarfile, "data_filter"):  # Python 3.12+ and security backports
+            tf.extractall(target, members=members, filter="data")
+        else:
+            tf.extractall(target, members=members)
 
 
 def _extract_nested_archives(target: Path) -> None:
@@ -154,6 +160,30 @@ def _extract_nested_archives(target: Path) -> None:
             _extract_tar(archive, archive.parent)
 
 
+def _write_maestro_groups(target: Path) -> Optional[str]:
+    """Group MAESTRO files by composer and title.
+
+    Many works appear in several performances, so a per-file split would put
+    one pianist's recording in train and another's in test.
+    """
+    metadata = next(iter(sorted(target.rglob("maestro-*.csv"))), None)
+    if metadata is None:
+        print("warning: MAESTRO metadata CSV not found; repeated works will not be grouped")
+        return None
+    prefix = metadata.parent.relative_to(target)
+    output = target / "composition_groups.csv"
+    with metadata.open(newline="", encoding="utf-8") as source, output.open(
+        "w", newline="", encoding="utf-8"
+    ) as handle:
+        writer = csv.writer(handle)
+        writer.writerow(("path", "group"))
+        for row in csv.DictReader(source):
+            work = f"{row['canonical_composer']} - {row['canonical_title']}"
+            writer.writerow(((prefix / row["midi_filename"]).as_posix(),
+                             " ".join(work.lower().split())))
+    return output.name
+
+
 def _midi_count(root: Path) -> int:
     return sum(1 for pattern in ("*.mid", "*.midi") for _ in root.rglob(pattern))
 
@@ -173,6 +203,7 @@ def fetch_maestro(corpus_root: Path, *, force: bool, keep_archives: bool) -> Dic
         archive.unlink(missing_ok=True)
     print(f"maestro: {count} MIDI files")
     return _manifest_entry(
+        groups_file=_write_maestro_groups(target),
         name="MAESTRO",
         source_url="https://magenta.tensorflow.org/datasets/maestro",
         license_id="CC BY-NC-SA 4.0",

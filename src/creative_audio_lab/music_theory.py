@@ -122,7 +122,7 @@ class Note:
 # Diatonic chords
 # ---------------------------------------------------------------------------
 
-CHORD_QUALITY_INTERVALS: Dict[str, Tuple[int, ...]] = {
+CHORD_QUALITY_INTERVALS: Dict[str, Tuple[int, int, int]] = {
     "maj": (0, 4, 7),
     "min": (0, 3, 7),
     "dim": (0, 3, 6),
@@ -158,7 +158,8 @@ class Chord:
         return CHORD_QUALITY_INTERVALS[self.quality]
 
     def pitch_classes(self) -> Tuple[int, int, int]:
-        return tuple((self.root_pc + i) % 12 for i in self.interval_notes)
+        root, third, fifth = ((self.root_pc + i) % 12 for i in self.interval_notes)
+        return root, third, fifth
 
 
 def diatonic_chord(key: str, mode: str, degree: int) -> Chord:

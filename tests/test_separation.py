@@ -1,6 +1,6 @@
 from pathlib import Path
 
-import separation
+from creative_audio_lab.legacy import separation
 
 
 def test_get_separator_demucs(monkeypatch, tmp_path):

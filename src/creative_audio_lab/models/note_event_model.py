@@ -26,6 +26,11 @@ measures melodic predictability. Cross-attribute dependencies (e.g.
 duration given pitch) are deliberately dropped in this first correction;
 they are a documented follow-up, not an accident.
 
+Scores use a *closed* vocabulary: every MIDI pitch, duration step and velocity
+bin the tokenizer can produce has non-zero probability and they sum to one.
+That is what makes these numbers comparable with the Transformer, whose output
+layer covers the same values (see ``docs/MODEL_CARD.md``).
+
 Everything here is dependency-free and JSON-serialisable, like the
 underlying :class:`NGramModel`.
 """
@@ -38,6 +43,7 @@ import random
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
+from ..tokenization import TokenizerConfig
 from ..tokenization.token_types import TokenType
 from .ngram_model import EOS, NGramModel, TokenFilter
 
@@ -83,6 +89,17 @@ def split_note_stream(stream: Sequence[str]) -> Tuple[List[str], List[str], List
         velocities.append(velocity)
         durations.append(duration)
     return pitches, velocities, durations
+
+
+def attribute_sizes(tokenizer: Optional[TokenizerConfig] = None) -> Dict[str, int]:
+    """How many distinct pitch, velocity and duration values ``tokenizer`` can emit."""
+    config = tokenizer or TokenizerConfig()
+    width = config.velocity_bin_width
+    return {
+        "pitch": 128,
+        "velocity": (128 + width - 1) // width,
+        "duration": max(round(config.max_duration_beats * config.positions_per_beat), 1),
+    }
 
 
 def _bits(nats: float) -> float:
@@ -220,13 +237,17 @@ class NoteEventModel:
         """Smoothed ``P(next pitch | previous pitches)`` — the melodic-dependency probe."""
         return self.pitch.prob(pitch_token, pitch_context)
 
-    def evaluate(self, sequences: Sequence[Sequence[str]]) -> Dict[str, float]:
+    def evaluate(self, sequences: Sequence[Sequence[str]],
+                 tokenizer: Optional[TokenizerConfig] = None) -> Dict[str, float]:
         """Held-out bits per note, with the pitch/velocity/duration breakdown.
 
         Boundary (EOS) predictions are excluded so the numbers are comparable
         with :func:`evaluate_flat_model`; each reported quantity is the
-        average over the *notes* of ``sequences``.
+        average over the *notes* of ``sequences``. ``tokenizer`` sets the
+        closed vocabulary and defaults to :class:`TokenizerConfig`.
         """
+        # +1 for EOS, which is a possible outcome even though it is not scored.
+        sizes = {name: size + 1 for name, size in attribute_sizes(tokenizer).items()}
         notes = 0
         pitch_nats = velocity_nats = duration_nats = 0.0
         pitch_streams: List[List[str]] = []
@@ -236,9 +257,12 @@ class NoteEventModel:
                 continue
             notes += len(pitches)
             pitch_streams.append(pitches)
-            pitch_nats -= sum(self.pitch.token_log_probs(pitches)[: len(pitches)])
-            velocity_nats -= sum(self.velocity.token_log_probs(velocities)[: len(velocities)])
-            duration_nats -= sum(self.duration.token_log_probs(durations)[: len(durations)])
+            pitch_nats -= sum(self.pitch.token_log_probs(
+                pitches, vocabulary_size=sizes["pitch"])[: len(pitches)])
+            velocity_nats -= sum(self.velocity.token_log_probs(
+                velocities, vocabulary_size=sizes["velocity"])[: len(velocities)])
+            duration_nats -= sum(self.duration.token_log_probs(
+                durations, vocabulary_size=sizes["duration"])[: len(durations)])
         oov = self.pitch.oov_rate(pitch_streams) if pitch_streams else float("nan")
         return _summarise(notes, pitch_nats, velocity_nats, duration_nats, oov)
 
@@ -277,7 +301,8 @@ class NoteEventModel:
         return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
 
 
-def evaluate_flat_model(model: NGramModel, sequences: Sequence[Sequence[str]]) -> Dict[str, float]:
+def evaluate_flat_model(model: NGramModel, sequences: Sequence[Sequence[str]],
+                        tokenizer: Optional[TokenizerConfig] = None) -> Dict[str, float]:
     """Score a flat interleaved :class:`NGramModel` in the same per-note units.
 
     The flat model's token log-probabilities are grouped by the token type
@@ -285,6 +310,7 @@ def evaluate_flat_model(model: NGramModel, sequences: Sequence[Sequence[str]]) -
     ``NOTE_ON`` tokens given whatever context the flat model had — which is
     what exposes the order-3 context bug.
     """
+    vocabulary_size = sum(attribute_sizes(tokenizer).values()) + 1  # + EOS
     notes = 0
     pitch_nats = velocity_nats = duration_nats = 0.0
     pitch_streams: List[List[str]] = []
@@ -294,7 +320,7 @@ def evaluate_flat_model(model: NGramModel, sequences: Sequence[Sequence[str]]) -
             continue
         notes += len(pitches)
         pitch_streams.append(pitches)
-        log_probs = model.token_log_probs(stream)
+        log_probs = model.token_log_probs(stream, vocabulary_size=vocabulary_size)
         for token, log_prob in zip(stream, log_probs):
             if token.startswith(PITCH_PREFIX):
                 pitch_nats -= log_prob
@@ -309,11 +335,12 @@ def evaluate_flat_model(model: NGramModel, sequences: Sequence[Sequence[str]]) -
 MelodyModel = Union[NGramModel, NoteEventModel]
 
 
-def evaluate_melody_model(model: MelodyModel, sequences: Sequence[Sequence[str]]) -> Dict[str, float]:
+def evaluate_melody_model(model: MelodyModel, sequences: Sequence[Sequence[str]],
+                          tokenizer: Optional[TokenizerConfig] = None) -> Dict[str, float]:
     """Dispatch to :meth:`NoteEventModel.evaluate` or :func:`evaluate_flat_model`."""
     if isinstance(model, NoteEventModel):
-        return model.evaluate(sequences)
-    return evaluate_flat_model(model, sequences)
+        return model.evaluate(sequences, tokenizer)
+    return evaluate_flat_model(model, sequences, tokenizer)
 
 
 __all__ = [
@@ -324,6 +351,7 @@ __all__ = [
     "STREAM_NAMES",
     "MelodyModel",
     "NoteEventModel",
+    "attribute_sizes",
     "split_note_stream",
     "evaluate_flat_model",
     "evaluate_melody_model",

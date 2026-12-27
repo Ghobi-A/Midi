@@ -53,6 +53,8 @@ class TransformerMelodyBackend(GenerationBackend):
                  sampling_seed: Optional[int] = None, seed_beats: float = 4.0) -> None:
         if temperature <= 0:
             raise ValueError("temperature must be > 0")
+        if top_k is not None and top_k < 1:
+            raise ValueError("top_k must be >= 1")
         if top_p is not None and not 0 < top_p <= 1:
             raise ValueError("top_p must be in (0, 1]")
         self.model, self.codec, self.metadata = load_transformer_artefact(model_path)

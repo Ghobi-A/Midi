@@ -1,0 +1,7 @@
+graft docs
+graft examples
+graft scripts
+graft tests
+include CHANGELOG.md CITATION.cff CODE_OF_CONDUCT.md CONTRIBUTING.md ROADMAP.md SECURITY.md
+include app.py conftest.py
+global-exclude __pycache__ *.py[cod]

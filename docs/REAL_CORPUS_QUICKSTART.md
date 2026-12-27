@@ -1,10 +1,12 @@
 # Real MIDI corpus quickstart
 
-The repository can now bootstrap real MIDI corpora into a local, gitignored cache and write the manifest expected by the existing experiment pipeline.
+`scripts/fetch_midi_corpora.py` downloads public MIDI corpora into a local, gitignored folder and writes the manifest the training commands expect. Run it from a clone of the repository.
+
+MAESTRO and ComMU are licensed CC BY-NC-SA 4.0: non-commercial use, with attribution, and the same licence for derivatives. GiantMIDI-Piano is CC BY 4.0.
 
 ## Recommended first run
 
-```bash
+```text
 python scripts/fetch_midi_corpora.py maestro commu
 ```
 
@@ -24,28 +26,28 @@ data/corpora/
 
 `data/corpora/` is intentionally gitignored. The raw binary corpus does not need to be committed for experiments to be reproducible: model artefacts already record corpus hashes and split provenance.
 
-## Run the existing real-data experiment
+MAESTRO has several performances of many works. The downloader writes `composition_groups.csv` from the composer and title in MAESTRO's metadata, so all performances of a work go to the same split. Different spellings of a title are not merged, so look through the file. ComMU is not grouped.
 
-```bash
-python scripts/run_real_data_experiment.py \
-  --manifest data/corpora/manifest.json \
-  --output-dir experiments/real-midi
+## Run the real-data experiment
+
+```text
+creative-audio-lab experiment --manifest data/corpora/manifest.json --output-dir experiments/real-midi
 ```
 
-That uses the existing composition-level train/validation/test split, selects the statistical baseline on validation data, evaluates the frozen winner on test, and writes the experiment artefacts already defined by the project.
+That uses the composition-level train/validation/test split, selects the statistical baseline on validation data, evaluates the frozen winner on test, and writes the experiment artefacts already defined by the project.
 
 ## Add GiantMIDI-Piano
 
 GiantMIDI-Piano's official distribution is a Google Drive folder. Install the small optional download helper and fetch all supported corpora:
 
-```bash
+```text
 pip install -e ".[data]"
 python scripts/fetch_midi_corpora.py all
 ```
 
 Or fetch only GiantMIDI:
 
-```bash
+```text
 python scripts/fetch_midi_corpora.py giantmidi
 ```
 
@@ -55,10 +57,6 @@ The bootstrap accepts either the full GiantMIDI corpus or its curated subset and
 
 Use `--force` to delete and rebuild selected extracted corpus directories. Download archives are deleted after successful extraction by default; add `--keep-archives` to retain them.
 
-```bash
+```text
 python scripts/fetch_midi_corpora.py maestro commu --force --keep-archives
 ```
-
-## Scope
-
-This bootstrap deliberately does not change the modelling architecture or relax the existing dataset/provenance checks. Its job is only to turn canonical public dataset distributions into the local directory + manifest contract the project already knows how to ingest.

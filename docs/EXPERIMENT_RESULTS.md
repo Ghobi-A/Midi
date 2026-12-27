@@ -4,8 +4,8 @@
 
 No rights-cleared real MIDI corpus is available in this repository or in the
 development environment. Consequently this document contains no manufactured
-scores. Synthetic MIDI fixtures verify the machinery but are not portfolio
-results and must not be represented as such.
+scores. The [synthetic benchmark](MODEL_CARD.md#synthetic-benchmark) checks the
+machinery. It is not a result about music and must not be presented as one.
 
 ## Problem definition
 
@@ -43,9 +43,8 @@ generalisation metrics.
 
 Pending. Generate this section's source artefacts without editing numbers:
 
-```bash
-python scripts/run_real_data_experiment.py \
-  --manifest /path/to/rights-cleared-manifest.json --output-dir experiments
+```text
+creative-audio-lab experiment --manifest datasets.json --output-dir experiments
 ```
 
 The resulting `report.md` is generated from `run.json`, and the selected model
@@ -61,12 +60,11 @@ heuristics and need validation against human review.
 
 ## Limitations and next experiment
 
-Exact content hashes do not find transposed or rearranged duplicates; automatic
-key and melody-track inference can fail; likelihood does not equal usefulness;
+Duplicate detection does not find rearrangements, which must be listed in
+`groups_file`; automatic key and melody-track inference can fail; likelihood does not equal usefulness;
 and fixed prompts cover only a small control surface. The next experiment is a
 complete real-corpus run followed by manual review of intake rejections,
-composition-family leakage and flagged generations. Neural work remains gated
-by `NEURAL_BASELINE_DECISION.md`.
+composition-family leakage and flagged generations.
 
 ## Neural baseline runs
 
@@ -77,14 +75,9 @@ sampling. It must not be cited as a benchmark.
 
 Run a genuine experiment only after reviewing the manifest and composition families:
 
-```bash
-pip install -e ".[ml]"
-python scripts/train_transformer_melody.py \
-  --manifest data/corpora/manifest.json \
-  --output-dir experiments/transformer
-python scripts/compare_backends.py \
-  --ngram-model experiments/real-midi/selected_model.json \
-  --transformer-model experiments/transformer/model
+```text
+creative-audio-lab train-transformer --manifest data/corpora/manifest.json --output-dir experiments/transformer
+creative-audio-lab evaluate experiments/<run>/selected_model.json experiments/transformer/model --manifest data/corpora/manifest.json
 ```
 
 The training command writes `run.json`, `report.md`, `training_history.csv`, and a

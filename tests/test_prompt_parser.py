@@ -1,3 +1,5 @@
+import pytest
+
 from creative_audio_lab.prompt_parser import parse_prompt
 
 
@@ -48,3 +50,26 @@ def test_defaults_when_nothing_recognized():
     assert controls.mood == "neutral"
     assert controls.bars > 0
     assert controls.bpm > 0
+
+
+def test_keywords_match_whole_words_only():
+    controls = parse_prompt("C sharp minor harp crusade at breakfast")
+    assert controls.key == "C#"
+    assert controls.texture == []  # not "arp"
+    assert controls.mood == "neutral"  # not "sad"
+    assert controls.energy == "medium"  # not "fast"
+
+
+def test_plural_keywords_still_match():
+    controls = parse_prompt("piano arps and arpeggios with drums, two loops")
+    assert controls.texture == ["arpeggio"]
+    assert controls.section == "loop"
+
+
+@pytest.mark.parametrize("override", [
+    {"bars": 0}, {"bars": -2}, {"bpm": 0}, {"bpm": -5}, {"bpm": 1000},
+    {"style": "polka"}, {"energy": "extreme"}, {"density": "thick"},
+])
+def test_invalid_controls_are_rejected(override):
+    with pytest.raises(ValueError, match=next(iter(override))):
+        parse_prompt("piano", **override)

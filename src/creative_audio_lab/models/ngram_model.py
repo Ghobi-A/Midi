@@ -199,7 +199,18 @@ class NGramModel:
     # Smoothed probabilities (Witten-Bell interpolation)
     # ------------------------------------------------------------------
 
-    def prob(self, token: str, context: Sequence[str] = ()) -> float:
+    def _uniform(self, vocabulary_size: Optional[int]) -> float:
+        observed = len(self._counts.get((), ()))
+        if vocabulary_size is None:
+            return 1.0 / (observed + 1)
+        if vocabulary_size < max(observed, 1):
+            raise ValueError(
+                f"vocabulary_size={vocabulary_size} is smaller than the {observed} observed tokens"
+            )
+        return 1.0 / vocabulary_size
+
+    def prob(self, token: str, context: Sequence[str] = (), *,
+             vocabulary_size: Optional[int] = None) -> float:
         """Smoothed ``P(token | context)`` — strictly positive for any token.
 
         Witten-Bell interpolation: for a context ``h`` seen ``c(h)`` times
@@ -210,33 +221,39 @@ class NGramModel:
         the extra symbol being "any out-of-vocabulary token" — so unseen
         tokens get a small but finite probability and the distribution over
         (vocabulary ∪ {OOV}) sums to one for every context.
+
+        That default treats *all* unseen tokens as one symbol, so it does not
+        charge for saying which one occurred. Pass ``vocabulary_size`` (the
+        number of tokens that could occur, EOS included) to spread that mass
+        over every possible token. Do this whenever the score is compared with
+        a model that has a fixed vocabulary, such as the Transformer.
         """
         tokens = list(context)
         suffix = tuple(tokens[max(len(tokens) - (self.order - 1), 0) :])
-        return self._prob_recursive(token, suffix)
+        return self._prob_recursive(token, suffix, self._uniform(vocabulary_size))
 
-    def _prob_recursive(self, token: str, context: Tuple[str, ...]) -> float:
+    def _prob_recursive(self, token: str, context: Tuple[str, ...], uniform: float) -> float:
         counter = self._counts.get(context)
         if not context:
-            vocab_size = len(self._counts.get((), ()))
-            uniform = 1.0 / (vocab_size + 1)
             if not counter:
                 return uniform
             total = sum(counter.values())
             types = len(counter)
             return (counter.get(token, 0) + types * uniform) / (total + types)
-        lower = self._prob_recursive(token, context[1:])
+        lower = self._prob_recursive(token, context[1:], uniform)
         if not counter:
             return lower
         total = sum(counter.values())
         types = len(counter)
         return (counter.get(token, 0) + types * lower) / (total + types)
 
-    def log_prob(self, token: str, context: Sequence[str] = ()) -> float:
+    def log_prob(self, token: str, context: Sequence[str] = (), *,
+                 vocabulary_size: Optional[int] = None) -> float:
         """Natural log of :meth:`prob`."""
-        return math.log(self.prob(token, context))
+        return math.log(self.prob(token, context, vocabulary_size=vocabulary_size))
 
-    def token_log_probs(self, sequence: Sequence[str]) -> List[float]:
+    def token_log_probs(self, sequence: Sequence[str], *,
+                        vocabulary_size: Optional[int] = None) -> List[float]:
         """Per-target log-probabilities over ``sequence`` (padded with boundaries).
 
         One entry per token of ``sequence``, plus a final entry for
@@ -245,7 +262,8 @@ class NGramModel:
         tokens = self.pad(sequence)
         start = self.order - 1 if self.boundaries else 0
         return [
-            self.log_prob(tokens[i], tokens[max(i - (self.order - 1), 0) : i])
+            self.log_prob(tokens[i], tokens[max(i - (self.order - 1), 0) : i],
+                          vocabulary_size=vocabulary_size)
             for i in range(start, len(tokens))
         ]
 

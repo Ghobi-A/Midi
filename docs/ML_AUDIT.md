@@ -1,5 +1,10 @@
 # Machine-learning pipeline audit
 
+> **A dated record.** This describes the repository on 2026-09-05. Since then a causal
+> Transformer was added, transposed duplicates are detected, and related works can be
+> grouped. For the current state see the [model card](MODEL_CARD.md) and
+> [readiness report](OPEN_SOURCE_READINESS.md).
+
 Audit date: 2026-09-05. This audit distinguishes executable code from plans
 and synthetic verification from empirical evidence.
 
