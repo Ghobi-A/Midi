@@ -3,8 +3,8 @@
 Date: 2026-12-27. Compares `main` at `a7c8207` with the branch
 `release/open-source-readiness`.
 
-**The package is ready for a first release, 0.1.0, once the branch has passed CI on Linux
-and the maintainer has set up PyPI.** Nothing has been published.
+**The package is ready for a first release, 0.1.0, once the maintainer has reviewed the
+branch and set up PyPI.** Nothing has been published.
 
 **The project does not meet any published Claude for Open Source threshold.** Better
 engineering does not change that. Other people using it would.
@@ -57,7 +57,12 @@ check behaviour when MidiTok is missing.
 is a crash in `ImageMath`, which this project does not use. There was no fixed version on
 this date, so the audit job exempts it, with a note to remove the exemption.
 
-**Not tested:** the branch on Linux or macOS, the new workflows on GitHub, a GPU, and the
+The same tests pass on GitHub
+([pull request 42](https://github.com/Ghobi-A/Midi/pull/42)): core on Linux with Python
+3.9, 3.11, 3.12 and 3.14, core on Windows with 3.12, and the maintained extras on Linux
+with 3.12 (385 passed, 2 skipped). The package, type, lint, audit and CodeQL checks pass there too.
+
+**Not tested:** macOS, a GPU, the publish workflow, which runs only for a release, and the
 stem separation and upscaling tools, which download large models.
 
 ## Installation
@@ -95,7 +100,7 @@ measurement changed.
 
 These need the maintainer:
 
-1. Review and merge the branch, after CI passes.
+1. Review and merge the branch.
 2. Turn on **private vulnerability reporting** in the repository's security settings. It is
    off, and `SECURITY.md` relies on it.
 3. Set up the PyPI trusted publisher and the `pypi` environment, following
