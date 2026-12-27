@@ -5,6 +5,10 @@ __pycache__/
 .ruff_cache/
 .coverage
 venv/
+.venv/
+.mypy_cache/
+build/
+dist/
 
 # Real MIDI corpora are fetched locally by scripts/fetch_midi_corpora.py.
 # Keep tens of thousands of binary training files out of the Git repository.

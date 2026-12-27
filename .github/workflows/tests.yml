@@ -5,80 +5,99 @@ on:
     branches: [main]
   pull_request:
 
-# Least privilege: these jobs only ever read the checked-out source. Without
-# an explicit block the GITHUB_TOKEN inherits the repository default, which
-# can include write scopes these jobs have no use for.
+# These jobs only read the source.
 permissions:
   contents: read
 
+# A new push to a pull request replaces the run it makes out of date.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  pytest:
-    runs-on: ubuntu-22.04
+  core:
+    # Core dependency plus test tools only. Tests for optional features skip.
+    name: core (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        # The package declares requires-python >= 3.9, so CI has to prove it
-        # on the oldest and newest supported interpreters, not just one.
-        python-version: ["3.9", "3.11", "3.12"]
+        os: [ubuntu-latest]
+        # Oldest and newest supported versions, and two between.
+        python: ["3.9", "3.11", "3.12", "3.14"]
+        include:
+          - os: windows-latest
+            python: "3.12"
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install -e ".[dev]"
+      - run: python -m pytest -q
 
-      # Lightweight install path: core deps (mido, numpy) + dev extras only.
-      # No ML/audio extras (torch, librosa, demucs, spleeter, ...) required.
-      # This job also runs the end-to-end corpus pipeline smoke test, which
-      # builds its own synthetic MIDI fixture corpus — nothing is downloaded.
-      - name: Install project (core + dev extras)
-        run: pip install -e ".[dev]"
-
-      - name: Lint
-        run: ruff check src/ app.py tests/ scripts/
-
-      - name: Run pytest
-        run: pytest -q
-
-  symbolic-extras:
-    # The optional MidiTok/symusic tokenization path is skipped entirely in
-    # the core job; without this job its adapter tests never actually run.
+  quality:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - name: Install project (dev + symbolic extras)
-        run: pip install -e ".[dev,symbolic]"
-
-      - name: Run symbolic tokenization and pipeline tests
-        run: pytest -q tests/test_miditok_adapter.py tests/test_tokenization.py tests/test_pipeline_smoke.py
-
-  neural-smoke:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-      - name: Install neural and test dependencies
-        run: pip install -e ".[dev,ml]"
-      - name: Run deterministic CPU neural smoke suite
-        run: pytest -q tests/test_transformer_melody.py tests/test_corpus_duplicates.py
-
-  installed-workflows:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: python -m pip install ".[dev,app,mcp]" soundfile pyloudnorm
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install -e ".[dev]"
+      - run: ruff check src app.py tests scripts examples
+      - run: mypy
+
+  optional-features:
+    # Every optional feature that CI can run without large downloads. Coverage is
+    # reported here, where the fewest tests skip. It has no pass mark.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install the CPU build of PyTorch
+        run: python -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install -e ".[dev,ml,symbolic,mcp,app,audio]"
+      - run: python -m pytest -q --cov --cov-report=term
       - run: python examples/check_mcp.py
-      - run: python examples/export_workflow.py review-output
-      - run: pytest -q tests/test_mastering.py tests/test_lightweight_imports.py tests/test_public_api.py
+
+  package:
+    # Build what would be published, then test the wheel away from the source.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install build twine
+      - run: python -m build
+      - run: python -m twine check --strict dist/*
+      - name: Install the wheel alone and use it
+        run: |
+          python -m venv "$RUNNER_TEMP/clean"
+          "$RUNNER_TEMP/clean/bin/pip" install dist/*.whl
+          "$RUNNER_TEMP/clean/bin/pip" check
+          cd "$RUNNER_TEMP"
+          clean/bin/creative-audio-lab generate "calm piano" --output calm
+          clean/bin/python "$GITHUB_WORKSPACE/examples/library_usage.py" library
+      - name: Run the tests from the source distribution against the wheel
+        run: |
+          "$RUNNER_TEMP/clean/bin/pip" install pytest numpy
+          mkdir "$RUNNER_TEMP/sdist"
+          tar xzf dist/*.tar.gz -C "$RUNNER_TEMP/sdist" --strip-components 1
+          rm -r "$RUNNER_TEMP/sdist/src"
+          cd "$RUNNER_TEMP/sdist"
+          "$RUNNER_TEMP/clean/bin/python" -m pytest -q

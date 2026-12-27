@@ -1,0 +1,37 @@
+name: dependency audit
+
+# Separate from the tests, so a new advisory in a dependency does not fail an
+# unrelated pull request.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  pull_request:
+    paths: [pyproject.toml, .github/workflows/audit.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pip-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pip-audit
+      - name: Audit the core and the maintained extras
+        run: |
+          python - <<'EOF' > requirements.txt
+          import tomllib
+          project = tomllib.load(open("pyproject.toml", "rb"))["project"]
+          extras = project["optional-dependencies"]
+          wanted = ("ml", "symbolic", "mcp", "app", "data", "audio")
+          print("\n".join(project["dependencies"] + [r for name in wanted for r in extras[name]]))
+          EOF
+          # Pillow comes only with Streamlit. The flaw is in ImageMath, which this
+          # project does not use. No fixed version existed on 2026-12-27: remove
+          # the exemption once there is one.
+          pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940
