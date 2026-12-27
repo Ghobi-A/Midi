@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   pytest:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
       matrix:
@@ -70,3 +70,15 @@ jobs:
         run: pip install -e ".[dev,ml]"
       - name: Run deterministic CPU neural smoke suite
         run: pytest -q tests/test_transformer_melody.py tests/test_corpus_duplicates.py
+
+  installed-workflows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install ".[dev,app,mcp]" soundfile pyloudnorm
+      - run: python examples/check_mcp.py
+      - run: python examples/export_workflow.py review-output
+      - run: pytest -q tests/test_mastering.py tests/test_lightweight_imports.py tests/test_public_api.py

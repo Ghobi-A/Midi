@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Tuple, Union
+from typing import Dict, List, Set, Tuple, Union
 
 import mido
 
@@ -78,11 +78,15 @@ def parse_midi_file_with_info(
     return parse_midi(mid), parse_midi_info(mid)
 
 
-def _unique_track_name(name: str, taken: Dict[str, int]) -> str:
-    """Disambiguate a repeated track name as ``name#2``, ``name#3``, ... ."""
-    seen = taken.get(name, 0) + 1
-    taken[name] = seen
-    return name if seen == 1 else f"{name}#{seen}"
+def _unique_track_name(name: str, taken: Set[str]) -> str:
+    """Choose a name distinct from every name already emitted."""
+    candidate = name
+    suffix = 2
+    while candidate in taken:
+        candidate = f"{name}#{suffix}"
+        suffix += 1
+    taken.add(candidate)
+    return candidate
 
 
 def parse_midi(mid: mido.MidiFile) -> Dict[str, List[Note]]:
@@ -94,11 +98,12 @@ def parse_midi(mid: mido.MidiFile) -> Dict[str, List[Note]]:
     """
     ticks_per_beat = mid.ticks_per_beat
     tracks: Dict[str, List[Note]] = {}
-    taken: Dict[str, int] = {}
+    taken: Set[str] = set()
     for index, track in enumerate(mid.tracks):
         notes = track_to_notes(track, ticks_per_beat)
+        name = _unique_track_name(track.name or f"track_{index}", taken)
         if notes:
-            tracks[_unique_track_name(track.name or f"track_{index}", taken)] = notes
+            tracks[name] = notes
     return tracks
 
 
@@ -107,7 +112,7 @@ def parse_midi_info(mid: mido.MidiFile) -> MidiFileInfo:
     time_signatures: List[str] = []
     tempos: List[float] = []
     track_infos: List[TrackInfo] = []
-    taken: Dict[str, int] = {}
+    taken: Set[str] = set()
 
     for index, track in enumerate(mid.tracks):
         channels: List[int] = []

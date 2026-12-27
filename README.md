@@ -24,6 +24,8 @@ audio-generation model. It's a symbolic (MIDI) generator: deterministic and
 rule-based today, with the codebase structured so a real ML pipeline can be
 layered in later (see [ML Roadmap](#ml-roadmap) below).
 
+For package integrations, see the [Python API and MIDI workflow](docs/PYTHON_API.md).
+
 ## Why MIDI instead of generated audio
 
 - **Editable.** Every note is a discrete, movable MIDI event — not a

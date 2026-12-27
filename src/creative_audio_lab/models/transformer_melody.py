@@ -41,6 +41,7 @@ class TransformerMelodyModel(nn.Module):
         layer = nn.TransformerEncoderLayer(config.d_model, config.heads, config.feedforward,
                                            config.dropout, batch_first=True, norm_first=True)
         self.transformer = nn.TransformerEncoder(layer, config.layers,
+                                                 enable_nested_tensor=False,
                                                  norm=nn.LayerNorm(config.d_model))
         self.pitch_head = nn.Linear(config.d_model, config.pitch_vocab)
         self.duration_head = nn.Linear(config.d_model, config.duration_vocab)

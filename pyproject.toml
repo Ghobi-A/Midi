@@ -14,7 +14,12 @@ dependencies = [
     "numpy",
 ]
 
+[project.urls]
+Repository = "https://github.com/Ghobi-A/Midi"
+Issues = "https://github.com/Ghobi-A/Midi/issues"
+
 [project.optional-dependencies]
+mcp = ["mcp>=1.10,<2"]
 app = [
     "streamlit",
 ]
@@ -49,11 +54,14 @@ ml = [
 # creative_audio_lab.tokenization needs none of these — they only power the
 # MidiTok REMI adapter for tokenizing external MIDI files.
 symbolic = [
-    "miditok",
+    "miditok>=3.0,<4",
+    # MidiTok 3 imports tokenizers.trainers, removed in Tokenizers 1.0.
+    "tokenizers<1",
     "symusic",
 ]
 
 [project.scripts]
+creative-audio-mcp = "creative_audio_lab.mcp_server:main"
 ai-master = "mastering.ai_master:main"
 
 # Explicit package discovery: creative_audio_lab lives under src/, while the
