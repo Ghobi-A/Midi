@@ -146,7 +146,7 @@ RECOMMENDED_DATASETS: List[DatasetEntry] = [
     ),
     DatasetEntry(
         name="MetaScore (public subset)",
-        source_url="https://github.com/salu133445/metascore",
+        source_url="https://github.com/wx83/MetaScore_Official",
         license="per-score (CC-licensed subset)",
         description="MuseScore-derived scores with rich metadata (genre, tags, user descriptions); "
         "the public subset is restricted to permissively licensed scores.",
